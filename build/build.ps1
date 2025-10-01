@@ -1,14 +1,11 @@
 # === Parameter ===
-$7zipExecutable = "C:\Program Files\7-Zip\7z.exe" # path to 7zip executable
 $jsonFile     = "../src/manifest.json"
-$sourceFolder = "../src/*"
-# $targetPath   = "C:\UnifiedKurs\CWC_Waves\UserFiles\CustomControls"  # target path TIA Portal project
-# $targetPath = "C:\Program Files\Siemens\Automation\Portal V19\Data\Hmi\CustomControls" # target path TIA Portal program folder
-$targetPath = "../release";
+$sourceFolder = "..\src"
+$targetFolder   = "C:\Program Files\Siemens\Automation\Portal V19\Data\Hmi\CustomControls"  # Zielverzeichnis (lokal oder Netzlaufwerk)
 
-# === read JSON and extract GUID ===
+# === JSON einlesen ===
 if (-Not (Test-Path $jsonFile)) {
-    Write-Error "Configuration '$jsonFile' not found."
+    Write-Error "Konfigurationsdatei '$jsonFile' nicht gefunden."
     exit 1
 }
 
@@ -16,15 +13,43 @@ $jsonContent = Get-Content $jsonFile -Raw | ConvertFrom-Json
 $guid = $jsonContent.control.identity.type
 $guid = $guid -replace "^guid://", ""
 
-# === create Filename ===
-$targetFilename  = "{${guid}}.zip"
-$target   = Join-Path $targetPath $targetFilename
+# === Dynamischer filename ===
+$filename  = "{${guid}}.zip"
+$targetPath   = Join-Path $targetFolder $filename
 
-
-# === create ZIP ===
-if (-Not (Test-Path $sourceFolder)) {
-    Write-Error "Source folder '$sourceFolder' not found."
-    exit 1
+# === Vorherige temporäre ZIP löschen (falls vorhanden) ===
+if (Test-Path $targetPath) {
+    Remove-Item $targetPath -Force
 }
 
-& $7zipExecutable a -scsWIN $target $sourceFolder
+# === ZIP erstellen ===
+if (-Not (Test-Path $sourceFolder)) {
+    Write-Error "Quellordner '$sourceFolder' nicht gefunden."
+    exit 1
+}
+Write-Host (Resolve-Path $sourceFolder).Path
+Write-Host $targetPath
+
+$zipFilePath = $targetPath
+
+# ZIP-Datei vorbereiten
+if (-not (Test-Path $zipFilePath)) {
+    # Eine leere ZIP-Datei erzeugen
+    
+    # Leeren ZIP-Header erzeugen (22 Bytes)
+    $zipHeader = [byte[]](0x50,0x4B,0x05,0x06) + (0..17 | ForEach-Object { [byte]0 })
+    Set-Content -Path $zipFilePath -Value $zipHeader -Encoding Byte
+    Start-Sleep -Milliseconds 500
+}
+
+# ZIP-Erstellung mit Shell.Application
+$shellApp = New-Object -ComObject Shell.Application
+$zip = $shellApp.NameSpace($zipFilePath)
+$source = $shellApp.NameSpace((Resolve-Path $sourceFolder).Path)
+
+if ($source -and $zip) {
+    $zip.CopyHere($source.Items(), 0x10)  # 0x10 = keine Fortschrittsanzeige
+    Start-Sleep -Seconds 2  # Warten, bis Kopiervorgang abgeschlossen ist
+} else {
+    Write-Error "Fehler beim Zugriff auf Quelle oder Ziel."
+}
